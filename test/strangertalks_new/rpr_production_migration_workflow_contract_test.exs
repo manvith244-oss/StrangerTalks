@@ -53,12 +53,14 @@ defmodule StrangertalksNew.RprProductionMigrationWorkflowContractTest do
              ~r/migrate-production:\n\s+if:.*#{Regex.escape(owner_gate)}.*\n\s+needs: backup-before-live-migration\n\s+runs-on:/
   end
 
-  test "backup workflow cannot be manually dispatched and gates reusable secret access" do
+  test "backup workflow allows only owner-gated manual dispatch and gates reusable secret access" do
     workflow = File.read!(@backup_path)
 
     assert workflow =~ "workflow_call:"
     assert workflow =~ "schedule:"
-    refute workflow =~ "workflow_dispatch:"
+    assert workflow =~ "workflow_dispatch:"
+    assert workflow =~ "github.actor == '#{@owner_actor}'"
+    assert workflow =~ "github.ref == 'refs/heads/main'"
     assert workflow =~ "ref: ${{ github.sha }}"
     assert workflow =~ @bundled_ca
     assert workflow =~ "PGSSLMODE=verify-full"

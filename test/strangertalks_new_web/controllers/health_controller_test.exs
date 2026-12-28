@@ -1,6 +1,11 @@
 defmodule StrangertalksNewWeb.HealthControllerTest do
   use StrangertalksNewWeb.ConnCase, async: true
 
+  test "health alias reports lightweight liveness without session or DB", %{conn: conn} do
+    conn = get(conn, "/health")
+    assert %{"status" => "live"} = json_response(conn, 200)
+  end
+
   test "live reports only application-process liveness", %{conn: conn} do
     assert %{"status" => "live"} = conn |> get("/health/live") |> json_response(200)
   end

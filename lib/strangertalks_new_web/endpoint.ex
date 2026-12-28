@@ -62,6 +62,9 @@ defmodule StrangertalksNewWeb.Endpoint do
   plug Plug.Session, @session_options
   plug StrangertalksNewWeb.Router
 
+  # Silence routine keep-alive pings from cluttering production logs.
+  def request_log_level(%{path_info: ["health"]}), do: false
+  def request_log_level(%{path_info: ["health", "live"]}), do: false
   def request_log_level(%{path_info: ["api", "conversations" | _rest]}), do: false
   def request_log_level(_conn), do: :info
 end

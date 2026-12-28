@@ -189,7 +189,8 @@ defmodule StrangertalksNew.Wt07BackupSemanticSchemaVerifierTest do
 
     assert workflow =~ "workflow_call:"
     assert workflow =~ "schedule:"
-    refute workflow =~ "workflow_dispatch:"
+    assert workflow =~ "workflow_dispatch:"
+    assert workflow =~ "github.actor == 'manvith244-oss'"
     assert workflow =~ "permissions:\n  contents: read"
     assert workflow =~ "PGSSLMODE=verify-full"
     assert workflow =~ "PGSSLROOTCERT"
