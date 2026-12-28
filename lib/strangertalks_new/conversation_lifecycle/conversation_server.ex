@@ -13,7 +13,6 @@ defmodule StrangertalksNew.ConversationLifecycle.ConversationServer do
   alias StrangertalksNew.ConversationLifecycle.ViewOnceMediaStore
   alias StrangertalksNew.AvatarCatalog
   alias StrangertalksNew.ExpressiveMediaCatalog
-  alias StrangertalksNew.IcebreakerCatalog
   alias StrangertalksNew.Matches
   alias StrangertalksNew.C11Policy
   alias StrangertalksNew.Repo
@@ -6054,15 +6053,8 @@ defmodule StrangertalksNew.ConversationLifecycle.ConversationServer do
     %{state | conversation_started: true}
   end
 
-  defp initial_icebreaker(_conversation_id, true), do: :retired
-  defp initial_icebreaker(conversation_id, false), do: initial_icebreaker(conversation_id)
-
-  defp initial_icebreaker(conversation_id) do
-    identity = IcebreakerCatalog.identity_for(conversation_id)
-    if IcebreakerCatalog.approved?(identity), do: {:active, identity}, else: :retired
-  rescue
-    _error -> :retired
-  end
+  # Chats always open clean in English with no forced icebreaker banner.
+  defp initial_icebreaker(_conversation_id, _started), do: :retired
 
   defp icebreaker_snapshot(%{icebreaker: {:active, identity}}) do
     %{status: "active", identity: identity}

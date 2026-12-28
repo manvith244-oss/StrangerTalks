@@ -2,8 +2,10 @@ defmodule StrangertalksNewWeb.ParticipantChannel do
   use Phoenix.Channel, log_join: false, log_handle_in: false
 
   alias StrangertalksNew.Matchmaking.MatchmakingEngine
+  alias StrangertalksNew.MoodIntent
   alias StrangertalksNew.QueueEngine.ParticipantConnectionTracker
   alias StrangertalksNew.QueueEngine.QueueState
+  alias StrangertalksNew.ReconnectCodes
   alias StrangertalksNew.RelationshipReconnections
   alias StrangertalksNew.SessionReconciliation
 
@@ -45,8 +47,12 @@ defmodule StrangertalksNewWeb.ParticipantChannel do
       when event in ["join_queue", "queue:join"] and is_binary(door_type) do
     participant_id = socket.assigns.participant_id
 
-    with true <- Map.drop(params, ["conversation_language"]) == %{"door_type" => door_type},
+    with true <-
+           Map.drop(params, ["conversation_language", "mood_tag", "opener"]) == %{
+             "door_type" => door_type
+           },
          {:ok, door} <- door_from_string(door_type),
+         {:ok, mood_meta} <- MoodIntent.normalize(params),
          :not_queued <- queue_entry_status(participant_id, door),
          :ok <- rate_limit(socket, :queue_join, 10, 60_000),
          {:ok, result} <-
@@ -55,7 +61,8 @@ defmodule StrangertalksNewWeb.ParticipantChannel do
              door,
              Map.get(params, "conversation_language"),
              nil,
-             nil
+             nil,
+             mood_meta
            ) do
       send(self(), :evaluate_pending_matches)
       payload = %{status: "queued", queue_attempt_id: result.queue_attempt_id}
@@ -90,6 +97,34 @@ defmodule StrangertalksNewWeb.ParticipantChannel do
 
         {:reply, {:error, StrangertalksNew.DomainError.to_channel_payload(:participant_busy)},
          socket}
+
+      {:error, :invalid_mood_tag} ->
+        {:reply,
+         {:error,
+          %{
+            code: "INVALID_MOOD_TAG",
+            message: "Please choose a listed mood tag.",
+            retryable: false
+          }}, socket}
+
+      {:error, :opener_too_long} ->
+        {:reply,
+         {:error,
+          %{
+            code: "OPENER_TOO_LONG",
+            message: "Keep your opener to one short line (under 140 characters).",
+            retryable: false
+          }}, socket}
+
+      {:error, {:shield_blocked, gentle_prompt}} ->
+        {:reply,
+         {:error,
+          %{
+            code: "SHIELD_BLOCKED",
+            message: gentle_prompt,
+            retryable: false,
+            action: "edit_message"
+          }}, socket}
 
       {:error, {:rate_limited, _retry_after_ms} = reason} ->
         StrangertalksNew.Telemetry.failure([:queue, :join, :failed], reason)
@@ -245,6 +280,32 @@ defmodule StrangertalksNewWeb.ParticipantChannel do
     do:
       {:reply,
        {:error, StrangertalksNew.DomainError.to_channel_payload(:reconnection_unavailable)},
+       socket}
+
+  # Redeem a temporary 24-hour mutual reconnect code entered on the Talk screen.
+  def handle_in("reconnect:redeem", %{"code" => code} = params, socket)
+      when is_binary(code) and map_size(params) == 1 do
+    with :ok <- rate_limit(socket, :reconnect_redeem, 10, 60_000),
+         {:ok, result} <- ReconnectCodes.redeem(code, socket.assigns.participant_id) do
+      {:reply, {:ok, result}, socket}
+    else
+      {:error, :reconnect_code_invalid} ->
+        {:reply,
+         {:error,
+          %{
+            code: "RECONNECT_CODE_INVALID",
+            message: "That code is invalid or expired.",
+            retryable: false
+          }}, socket}
+
+      {:error, reason} ->
+        {:reply, {:error, StrangertalksNew.DomainError.to_channel_payload(reason)}, socket}
+    end
+  end
+
+  def handle_in("reconnect:redeem", _params, socket),
+    do:
+      {:reply, {:error, StrangertalksNew.DomainError.to_channel_payload(:invalid_request)},
        socket}
 
   def handle_in("session:reconcile", params, socket) when params == %{} do

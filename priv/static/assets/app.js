@@ -21,7 +21,7 @@ import {
   approvedPrompt, initialPromptCardState, insertPromptDraft, promptsForCategory, transitionPromptCards
 } from "./prompt_cards.mjs"
 import {
-  applyIcebreakerSnapshot, dismissIcebreaker, initialIcebreakerState, resetIcebreakerState, visibleIcebreaker
+  applyIcebreakerSnapshot, dismissIcebreaker, initialIcebreakerState, randomStuckFiller, resetIcebreakerState, visibleIcebreaker
 } from "./icebreakers.mjs"
 import {AmbientAudioController} from "./ambient_audio.mjs"
 import "./normal_media_runtime.mjs"
@@ -96,6 +96,9 @@ const app = {
   atmosphereId: null,
   promptCards: initialPromptCardState(),
   icebreaker: initialIcebreakerState(),
+  moodTag: null,
+  opener: "",
+  publicConfig: {mood_tags: [], opener_max_chars: 140, stuck_fillers: [], features: {ads_enabled: false}},
   activeDisclosureDialog: null,
   disclosureReturnFocus: null,
   ambient: null,
@@ -3586,8 +3589,10 @@ async function startMatchingFor(doorLabel) {
   app.sessionReconciliationGuard.transition()
   app.selectedDoor = doorLabel
   updateDoorLabels()
-  const payload = queuePayloadFor(app.selectedDoor)
+  const payload = queuePayloadFor(app.selectedDoor, {moodTag: app.moodTag, opener: $("#mood-opener")?.value || app.opener})
   if (!payload) return announce("Could not start matching right now. Please try again.")
+  const moodShield = $("#mood-shield-notice")
+  if (moodShield) { moodShield.hidden = true; moodShield.textContent = "" }
   show("queue")
   try {
     await ensureBootstrap()
@@ -3608,6 +3613,14 @@ async function startMatchingFor(doorLabel) {
     bindQueueAttempt(result.queue_attempt_id)
   } catch (error) {
     console.error("startMatchingFor failed:", error)
+    const errCode = error?.error?.code || error?.code
+    if (errCode === "SHIELD_BLOCKED" || errCode === "OPENER_TOO_LONG" || errCode === "INVALID_MOOD_TAG") {
+      const moodShield = $("#mood-shield-notice")
+      const msg = error?.error?.message || error?.message || "Please check your mood tag or opener."
+      if (moodShield) { moodShield.textContent = msg; moodShield.hidden = false }
+      show("doors")
+      return
+    }
     handleDomainError(error, {fallbackMessage: "Could not start matching right now. Please try again.", fallbackScreen: "doors"})
   }
 }
@@ -4124,11 +4137,24 @@ $("#message-form").addEventListener("submit", async (event) => {
   }
 
   try {
+    const shieldNotice = $("#shield-notice")
+    if (shieldNotice) { shieldNotice.hidden = true; shieldNotice.textContent = "" }
     const reply = await push(app.conversation, "message:send", payload)
     updateMessageStatus(reply)
     await markCanonicalSequenceApplied(reply.sequence)
   } catch (error) {
     const errorCode = error?.error?.code || error?.code
+    if (errorCode === "SHIELD_BLOCKED") {
+      // Pre-send shield blocked before broadcast — restore draft so sender can edit calmly.
+      const gentle = error?.error?.message || error?.message || "Let's keep it respectful. Edit that message before sending."
+      const shieldNotice = $("#shield-notice")
+      if (shieldNotice) { shieldNotice.textContent = gentle; shieldNotice.hidden = false }
+      updateMessageStatus({client_message_id, message_id: client_message_id, status: "failed"})
+      input.value = content
+      input.focus()
+      announce(gentle)
+      return
+    }
     if (errorCode && ["RATE_LIMITED", "MESSAGE_BUFFER_FULL", "CONVERSATION_BUSY", "NOT_CONVERSATION_MEMBER", "CONVERSATION_UNAVAILABLE", "INVALID_MESSAGE_ID", "INVALID_PAYLOAD", "MESSAGE_ID_CONFLICT", "CONVERSATION_TERMINATING", "INVALID_REQUEST"].includes(errorCode)) {
       updateMessageStatus({client_message_id, message_id: client_message_id, status: "failed"})
     }
@@ -4349,7 +4375,82 @@ $("#report-form").addEventListener("submit", async (event) => {
   }
 })
 $("#block").addEventListener("click", async () => { if (confirm("Block this person from future matches? Reporting is separate.")) { app.liveCall?.teardown("blocked_by_user"); cancelRecording(); await push(app.conversation, "conversation:block"); announce("This person is blocked from future matching.") } })
-$("#consent").addEventListener("click", async () => { const result = await push(app.conversation, "relationship:consent"); $("#consent-status").textContent = result.status === "created" ? "Bond created." : "Waiting for mutual consent."; if (result.relationship_id) rememberRelationship(result.relationship_id) })
+$("#consent").addEventListener("click", async () => {
+  const result = await push(app.conversation, "relationship:consent")
+  $("#consent-status").textContent = result.status === "created" ? "Mutual match! You both chose to talk again." : "Saved privately. We'll only share a code if they tap it too."
+  if (result.relationship_id) rememberRelationship(result.relationship_id)
+  if (result.reconnect_code) {
+    const panel = $("#reconnect-code-panel")
+    const val = $("#reconnect-code-value")
+    if (panel && val) {
+      val.textContent = result.reconnect_code
+      panel.hidden = false
+    }
+  }
+})
+$("#reconnect-code-copy")?.addEventListener("click", async () => {
+  const code = $("#reconnect-code-value")?.textContent?.trim()
+  if (!code) return
+  try {
+    await navigator.clipboard.writeText(code)
+    announce("Reconnect code copied.")
+  } catch {
+    announce(`Code: ${code}`)
+  }
+})
+$("#calm-exit-btn")?.addEventListener("click", () => {
+  openDisclosureDialog($("#end-confirmation-backdrop"), $("#calm-exit-btn"), $("#end-cancel"))
+})
+$("#stuck-btn")?.addEventListener("click", async () => {
+  let line = ""
+  if (app.conversation) {
+    try {
+      const reply = await push(app.conversation, "prompt:stuck", {})
+      line = reply?.text || ""
+    } catch {
+      line = ""
+    }
+  }
+  if (!line) line = randomStuckFiller(app.publicConfig.stuck_fillers)
+  const box = $("#stuck-suggestion")
+  const textEl = $("#stuck-suggestion-text")
+  if (box && textEl && line) {
+    textEl.textContent = line
+    box.hidden = false
+  }
+})
+$("#stuck-use-btn")?.addEventListener("click", () => {
+  const line = $("#stuck-suggestion-text")?.textContent?.trim()
+  const input = $("#message-input")
+  if (line && input) {
+    input.value = input.value.trim() ? `${input.value.trim()} ${line}` : line
+    input.focus()
+    renderPromptDraftAvailability()
+  }
+  const box = $("#stuck-suggestion")
+  if (box) box.hidden = true
+})
+$("#stuck-dismiss-btn")?.addEventListener("click", () => {
+  const box = $("#stuck-suggestion")
+  if (box) box.hidden = true
+  $("#message-input")?.focus()
+})
+$("#reconnect-redeem-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault()
+  const input = $("#reconnect-code-input")
+  const statusEl = $("#reconnect-redeem-status")
+  const code = input?.value?.trim() || ""
+  if (!code) return
+  try {
+    await ensureBootstrap()
+    const result = await push(app.participant, "reconnect:redeem", {code})
+    if (statusEl) statusEl.textContent = result?.status === "valid" ? "Code accepted! Starting reconnect…" : "Code checked."
+    if (input) input.value = ""
+  } catch (error) {
+    const msg = error?.error?.message || error?.message || "That code is invalid or expired."
+    if (statusEl) statusEl.textContent = msg
+  }
+})
 $("#history-summary-form").addEventListener("submit", async (event) => { event.preventDefault(); const text = $("#history-summary").value.trim(); const summaryId = `summary:${app.historyConversationId}`; if (text) await putRecord({id: summaryId, type: "summary", value: {conversation_id: app.historyConversationId, text}, updated_at: now()}); else { const prior = await getRecord(summaryId); if (prior) await putRecord(tombstoneFor(prior, now())) } const conversation = await getRecord(`conversation:${app.historyConversationId}`); await putRecord({...conversation, value: {...conversation.value, summary_id: text ? summaryId : null}, updated_at: now()}); await maybeAutoSync(); announce("Local summary updated.") })
 $("#history-memory").addEventListener("click", async () => { const text = prompt("Memory to save separately on this device:"); if (text?.trim()) { await putRecord({id: `memory:${crypto.randomUUID()}`, type: "memory", value: {text: text.trim(), conversation_id: app.historyConversationId}, updated_at: now()}); await offerContinuity(); await maybeAutoSync(); announce("Memory saved separately.") } })
 $("#history-delete").addEventListener("click", async () => { if (!confirm("Delete this kept local conversation and transcript?")) return; const records = await listRecords(); const hasSummary = records.some(({id}) => id === `summary:${app.historyConversationId}`); const deleteSummary = hasSummary && confirm("Also delete its associated summary? Separate Memories will remain."); await replaceWithSyncTombstones(records, deleteKeptConversation(records, app.historyConversationId, {deleteSummary})); releaseAllVoiceUrls(); await navigation.replace("/chats") })
@@ -4846,6 +4947,55 @@ $("#reflection-clear-source")?.addEventListener("click", () => {
   $("#reflection-source-preview").hidden = true
 })
 
+function renderMoodPills(tags) {
+  const wrap = $("#mood-pills")
+  if (!wrap) return
+  wrap.replaceChildren()
+  tags.forEach((tag) => {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "mood-pill"
+    button.textContent = tag.label
+    button.setAttribute("aria-pressed", String(app.moodTag === tag.id))
+    button.addEventListener("click", () => {
+      app.moodTag = app.moodTag === tag.id ? null : tag.id
+      wrap.querySelectorAll(".mood-pill").forEach((node) => {
+        node.setAttribute("aria-pressed", String(node === button && app.moodTag === tag.id))
+      })
+    })
+    wrap.append(button)
+  })
+}
+
+async function loadPublicConfig() {
+  const fallbackTags = [
+    {id: "just_talking", label: "Just talking"},
+    {id: "need_to_vent", label: "Need to vent"},
+    {id: "late_night", label: "Late-night thoughts"},
+    {id: "hot_takes", label: "Hot takes"},
+    {id: "curious", label: "Curious"}
+  ]
+  try {
+    const res = await fetch("/api/config/public", {headers: {accept: "application/json"}})
+    if (res.ok) {
+      const data = await res.json()
+      app.publicConfig = data
+      const picker = $("#mood-picker")
+      if (picker && data.features?.mood_tags_enabled === false) picker.hidden = true
+      const opener = $("#mood-opener")
+      if (opener && data.opener_max_chars) opener.maxLength = data.opener_max_chars
+      const stuckBtn = $("#stuck-btn")
+      if (stuckBtn && data.features?.stuck_filler_enabled === false) stuckBtn.hidden = true
+      renderMoodPills(Array.isArray(data.mood_tags) && data.mood_tags.length ? data.mood_tags : fallbackTags)
+      return
+    }
+  } catch {
+    // Fall back gracefully if offline during initial boot.
+  }
+  renderMoodPills(fallbackTags)
+}
+
+loadPublicConfig()
 initializeAmbientAudio()
 renderAtmosphereCatalog()
 renderPromptCardsUI()

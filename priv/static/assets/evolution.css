@@ -1,0 +1,192 @@
+/* Clean, modular styles for Mood Tags, Stuck? corner button, Shield notice,
+   Calm Exit, and 24-hour Reconnect Code. Mobile-first with 44px touch targets. */
+
+.mood-picker {
+  margin: 0.75rem 0 1rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.mood-picker-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.mood-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mood-pill {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.mood-pill[aria-pressed="true"] {
+  border-color: #14b8a6;
+  background: rgba(20, 184, 166, 0.22);
+  font-weight: 600;
+}
+
+.mood-opener-wrap {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.mood-opener-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.24);
+  color: inherit;
+  font-size: 0.95rem;
+}
+
+.reconnect-code-box {
+  margin-top: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.85rem;
+  padding: 0.65rem 0.9rem;
+}
+
+.reconnect-code-box summary {
+  min-height: 2.25rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.reconnect-redeem-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.reconnect-redeem-form input {
+  flex: 1 1 10rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.24);
+  color: inherit;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.reconnect-redeem-form button,
+.calm-exit-btn,
+.stuck-btn,
+.reconnect-code-copy {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.7rem;
+  cursor: pointer;
+}
+
+.calm-exit-btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.stuck-btn {
+  border: 1px dashed rgba(20, 184, 166, 0.55);
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+}
+
+.stuck-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(20, 184, 166, 0.4);
+  background: rgba(20, 184, 166, 0.12);
+  font-size: 0.9rem;
+}
+
+.stuck-suggestion-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.shield-notice {
+  margin-bottom: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(244, 185, 66, 0.65);
+  background: rgba(244, 185, 66, 0.14);
+  font-size: 0.9rem;
+}
+
+.reconnect-code-panel {
+  margin: 0.75rem 0 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(20, 184, 166, 0.55);
+  background: rgba(20, 184, 166, 0.12);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.reconnect-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+/* Keep composer cleanly visible on phones (portrait & landscape) */
+@media (max-width: 48rem) {
+  section[data-screen="conversation"] .composer {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .conversation-head-actions {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .calm-exit-btn {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.8rem;
+  }
+}
+
+/* Balanced centered layout on laptops & desktops */
+@media (min-width: 64rem) {
+  section[data-screen="doors"] .mood-picker,
+  section[data-screen="doors"] .reconnect-code-box {
+    max-width: 44rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .mood-pill[aria-pressed="true"],
+  .stuck-suggestion,
+  .shield-notice,
+  .reconnect-code-panel {
+    border: 2px solid ButtonText;
+  }
+}

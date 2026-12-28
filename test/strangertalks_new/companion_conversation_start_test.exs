@@ -3,10 +3,9 @@ defmodule StrangertalksNew.CompanionConversationStartTest do
 
   alias StrangertalksNew.Companion.Context
   alias StrangertalksNew.ConversationLifecycle.ConversationServer
-  alias StrangertalksNew.IcebreakerCatalog
 
   setup do
-    fixture = conversation_fixture("te")
+    fixture = conversation_fixture("en")
     conversation_id = fixture.conversation.conversation_id
     {:ok, _pid} = ConversationServer.ensure_started(conversation_id)
     :ok = ConversationServer.register_channel(conversation_id, fixture.participant_a, self())
@@ -25,7 +24,7 @@ defmodule StrangertalksNew.CompanionConversationStartTest do
     fixture
   end
 
-  test "A01 projects the canonical language-qualified starter instead of inventing another one",
+  test "A01 sees no forced opening icebreaker on clean English conversations",
        context do
     assert {:ok, captured} =
              Context.capture(context.conversation.conversation_id, context.participant_a, %{
@@ -33,24 +32,23 @@ defmodule StrangertalksNew.CompanionConversationStartTest do
                "tone" => "natural"
              })
 
-    assert %{status: "active", identity: identity, text: text} = captured.conversation_start
-    assert String.starts_with?(identity, "te/")
-    assert {:ok, %{language: "te", text: ^text}} = IcebreakerCatalog.fetch(identity)
+    assert captured.conversation_start == nil
+    assert captured.language == "en"
 
     public = Context.public_context(captured)
-    assert public.conversation_start == captured.conversation_start
+    assert public.conversation_start == nil
     refute Map.has_key?(public, :participant_id)
     refute Map.has_key?(public, :peer_id)
   end
 
-  test "human conversation retires the canonical starter and A01 sees no parallel active starter",
+  test "human conversation stays clean with no parallel active starter for A01",
        context do
     assert {:ok, %{sequence: 1}} =
              ConversationServer.append_message(
                context.conversation.conversation_id,
                context.participant_a,
                Ecto.UUID.generate(),
-               "హలో"
+               "Hello there"
              )
 
     assert {:ok, captured} =

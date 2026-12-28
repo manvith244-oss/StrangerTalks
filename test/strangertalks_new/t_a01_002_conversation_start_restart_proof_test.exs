@@ -2,24 +2,17 @@ defmodule StrangertalksNew.TA01002ConversationStartRestartProofTest do
   use StrangertalksNew.DataCase, async: false
 
   alias StrangertalksNew.ConversationLifecycle.ConversationServer
-  alias StrangertalksNew.IcebreakerCatalog
   alias StrangertalksNew.Matches
 
-  test "retired Conversation Start remains retired after real ConversationServer replacement" do
+  test "clean retired Conversation Start remains retired after real ConversationServer replacement" do
     fixture = conversation_fixture("en")
     conversation_id = fixture.conversation.conversation_id
 
     old_pid = start_runtime(conversation_id, :initial)
 
     assert {:ok, initial} = ConversationServer.inspect_state(conversation_id)
-    assert {:active, identity} = initial.icebreaker
-    assert String.starts_with?(identity, "en/")
-    assert IcebreakerCatalog.approved?(identity)
+    assert initial.icebreaker == :retired
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-    IO.puts("T_A01_002_INITIAL_PID=#{inspect(old_pid)}")
-    IO.puts("T_A01_002_INITIAL_EPOCH=#{initial.epoch_id}")
-    IO.puts("T_A01_002_INITIAL_STARTER=#{inspect(initial.icebreaker)}")
 
     :ok = ConversationServer.register_channel(conversation_id, fixture.a, self())
     :ok = ConversationServer.register_channel(conversation_id, fixture.b, self())
@@ -32,20 +25,12 @@ defmodule StrangertalksNew.TA01002ConversationStartRestartProofTest do
                "A genuine first human message"
              )
 
-    retirement_events = collect_icebreaker_events([])
-
-    assert retirement_events == [
-             %{status: "retired"},
-             %{status: "retired"}
-           ]
+    assert collect_icebreaker_events([]) == []
 
     assert {:ok, retired} = ConversationServer.inspect_state(conversation_id)
     assert retired.icebreaker == :retired
     assert retired.next_sequence == 2
     assert Matches.get_match(fixture.match.match_id).conversation_started == true
-
-    IO.puts("T_A01_002_PRE_RESTART_STATE=#{inspect(retired.icebreaker)}")
-    IO.puts("T_A01_002_RETIREMENT_FANOUT=#{inspect(retirement_events)}")
 
     assert {:ok, same_runtime_sync} =
              ConversationServer.sync_and_register_channel(
