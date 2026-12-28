@@ -41,6 +41,15 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
         keystroke_profile,
         mood_meta \\ %{}
       )
+
+  def join_queue(
+        participant_id,
+        door_type,
+        conversation_language,
+        media_overlap,
+        keystroke_profile,
+        mood_meta
+      )
       when is_binary(participant_id) and is_atom(door_type) and
              (is_binary(conversation_language) or is_nil(conversation_language)) and
              (is_integer(media_overlap) or is_nil(media_overlap)) and
@@ -665,7 +674,14 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
 
     Enum.each([p1, p2], fn entry ->
       vibe_vector = MoodIntent.to_vibe_vector(Map.get(entry, :mood_tag))
-      _ = MatchingRules.log_match_telemetry(entry.participant_id, strategy_str, safe_wait, vibe_vector)
+
+      _ =
+        MatchingRules.log_match_telemetry(
+          entry.participant_id,
+          strategy_str,
+          safe_wait,
+          vibe_vector
+        )
     end)
   rescue
     _ -> :ok

@@ -5,8 +5,9 @@ defmodule StrangertalksNew.AppConfig do
   timers, trust weights, or feature switches without touching core chat code.
   """
 
+  # Default plain-English settings (optionally overridable via :app_config env).
   def settings do
-    %{
+    defaults = %{
       # --- Feature switches (set any to false to turn it off cleanly) ---
       features: %{
         # Keep false: no active ads in the app.
@@ -114,6 +115,8 @@ defmodule StrangertalksNew.AppConfig do
         code_length: 8
       }
     }
+
+    Application.get_env(:strangertalks_new, :app_config, defaults)
   end
 
   def enabled?(flag) when is_atom(flag), do: get_in(settings(), [:features, flag]) == true
@@ -127,8 +130,10 @@ defmodule StrangertalksNew.AppConfig do
   def reconnect, do: settings().reconnect
 
   def random_filler do
-    fillers = stuck_fillers()
-    if fillers == [], do: nil, else: Enum.random(fillers)
+    case stuck_fillers() do
+      [] -> nil
+      fillers -> Enum.random(fillers)
+    end
   end
 
   @doc """

@@ -22,9 +22,11 @@ defmodule StrangertalksNew.Team4DbSecurityClosureTest do
     message_reactions
     messages
     participant_pairing_reservations
+    participant_trust_scores
     participants
     private_accounts
     queue_states
+    reconnect_codes
     reflections
     relationship_consents
     relationship_reconnection_intents

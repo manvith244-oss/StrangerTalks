@@ -42,7 +42,10 @@ defmodule StrangertalksNew.ConversationIcebreakerTest do
     assert identities != []
 
     assert Enum.all?(identities, fn id ->
-             match?({:ok, %{language: "en", text: text}} when is_binary(text), IcebreakerCatalog.fetch(id))
+             match?(
+               {:ok, %{language: "en", text: text}} when is_binary(text),
+               IcebreakerCatalog.fetch(id)
+             )
            end)
   end
 

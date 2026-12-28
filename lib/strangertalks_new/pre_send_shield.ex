@@ -16,13 +16,13 @@ defmodule StrangertalksNew.PreSendShield do
       lower = String.downcase(text)
 
       cond do
-        cfg.block_links and contains_link?(lower, cfg.link_domains) ->
+        Map.get(cfg, :block_links, true) and contains_link?(lower, cfg.link_domains) ->
           {:block, :link, cfg.prompts.link}
 
-        cfg.block_slurs and contains_blocked_term?(lower, cfg.blocked_terms) ->
+        Map.get(cfg, :block_slurs, true) and contains_blocked_term?(lower, cfg.blocked_terms) ->
           {:block, :slur, cfg.prompts.slur}
 
-        cfg.block_spam and looks_like_spam?(text, cfg) ->
+        Map.get(cfg, :block_spam, true) and looks_like_spam?(text, cfg) ->
           {:block, :spam, cfg.prompts.spam}
 
         true ->
