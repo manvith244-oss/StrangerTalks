@@ -2,6 +2,8 @@ name: StrangerTalks PostgreSQL R2 Backup
 
 on:
   workflow_call:
+  # Restricted below to manvith244-oss on refs/heads/main for manual drills.
+  workflow_dispatch:
   schedule:
     - cron: '17 2 * * *'
 

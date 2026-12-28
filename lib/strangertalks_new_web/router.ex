@@ -5,6 +5,13 @@ defmodule StrangertalksNewWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Lightweight keep-alive / platform liveness probes.
+  # Intentionally skips session cookies and database queries so external
+  # pingers (e.g., every 10 minutes) wake the app at near-zero cost.
+  scope "/", StrangertalksNewWeb do
+    get "/health", HealthController, :live
+  end
+
   scope "/", StrangertalksNewWeb do
     pipe_through [:fetch_session]
 
