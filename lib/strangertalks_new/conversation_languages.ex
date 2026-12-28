@@ -1,18 +1,19 @@
 defmodule StrangertalksNew.ConversationLanguages do
-  @moduledoc "Central V1 allowlist for explicitly selected per-attempt Conversation Languages."
+  @moduledoc "Clean English-only conversation default (te/hi catalog split removed)."
 
-  @supported ~w(en te hi)
+  @supported ~w(en)
 
   def supported, do: @supported
 
-  def normalize(value) when is_binary(value) do
-    normalized = value |> String.trim() |> String.downcase()
+  def normalize(nil), do: {:ok, "en"}
 
-    if normalized in @supported,
-      do: {:ok, normalized},
-      else: {:error, :invalid_conversation_language}
+  def normalize(value) when is_binary(value) do
+    case value |> String.trim() |> String.downcase() do
+      "" -> {:ok, "en"}
+      "en" -> {:ok, "en"}
+      _ -> {:error, :invalid_conversation_language}
+    end
   end
 
-  def normalize(nil), do: {:error, :language_required}
   def normalize(_value), do: {:error, :invalid_conversation_language}
 end

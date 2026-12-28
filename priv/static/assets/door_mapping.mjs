@@ -12,7 +12,16 @@ export function doorLabelForBackend(value) {
   return DOORS.find((door) => door.value === value)?.label ?? null
 }
 
-export function queuePayloadFor(label) {
+export function queuePayloadFor(label, options = {}) {
   const door_type = backendDoorFor(label)
-  return door_type ? {door_type} : null
+  if (!door_type) return null
+
+  const payload = {door_type}
+  if (typeof options.moodTag === "string" && options.moodTag.trim()) {
+    payload.mood_tag = options.moodTag.trim()
+  }
+  if (typeof options.opener === "string" && options.opener.trim()) {
+    payload.opener = options.opener.trim()
+  }
+  return payload
 }

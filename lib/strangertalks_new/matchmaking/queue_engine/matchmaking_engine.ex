@@ -9,16 +9,18 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
   import Ecto.Query, warn: false
 
   alias Ecto.Multi
+  alias StrangertalksNew.AppConfig
   alias StrangertalksNew.Conversation
   alias StrangertalksNew.Matching
   alias StrangertalksNew.MatchingRules
+  alias StrangertalksNew.MoodIntent
   alias StrangertalksNew.Participant
   alias StrangertalksNew.ParticipantActivityLock
   alias StrangertalksNew.QueueEngine.QueueState
   alias StrangertalksNew.Repo
+  alias StrangertalksNew.TrustScore
 
   @pubsub_topic "strangertalks:matchmaking"
-  @scarcity_wait_ms 15_000
   @valid_doors MapSet.new([:JUST_TALK, :KEEP_IT_LIGHT, :EXPLORE, :SOMETHING_REAL])
   @approved_cross_door_pairs MapSet.new([
                                MapSet.new([:JUST_TALK, :EXPLORE]),
@@ -36,12 +38,13 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
         door_type,
         conversation_language,
         media_overlap,
-        keystroke_profile
+        keystroke_profile,
+        mood_meta \\ %{}
       )
       when is_binary(participant_id) and is_atom(door_type) and
              (is_binary(conversation_language) or is_nil(conversation_language)) and
              (is_integer(media_overlap) or is_nil(media_overlap)) and
-             (is_number(keystroke_profile) or is_nil(keystroke_profile)) do
+             (is_number(keystroke_profile) or is_nil(keystroke_profile)) and is_map(mood_meta) do
     with :ok <- validate_door(door_type) do
       put_queue_entry(
         participant_id,
@@ -49,12 +52,13 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
         nil,
         media_overlap,
         keystroke_profile,
-        nil
+        nil,
+        mood_meta
       )
     end
   end
 
-  def join_queue(_id, _door, _lang, _media, _key), do: {:error, :unsupported_schema}
+  def join_queue(_id, _door, _lang, _media, _key, _mood_meta), do: {:error, :unsupported_schema}
 
   def requeue_transition_survivor(
         participant_id,
@@ -89,12 +93,15 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
          conversation_language,
          media_overlap,
          keystroke_profile,
-         recovery_conversation_id
+         recovery_conversation_id,
+         mood_meta \\ %{}
        ) do
     entry_payload = %{
       participant_id: participant_id,
       door_selection: door_type,
       conversation_language: conversation_language,
+      mood_tag: Map.get(mood_meta, :mood_tag),
+      opener: Map.get(mood_meta, :opener),
       media_bitmask: media_overlap,
       # Reserved for a future evidence-based interaction metric. Unknown and unused in V1 matchmaking.
       keystroke_cadence: keystroke_profile,
@@ -374,27 +381,52 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
 
   defp find_viable_partner(_p1, [], _now), do: :no_match
 
+  # One lively shared pool: rank safe candidates softly by mood overlap and
+  # trust band proximity instead of hard-splitting users into empty queues.
   defp find_viable_partner(p1, candidates, now) do
-    exact_partner =
-      Enum.find(candidates, fn p2 ->
+    exact_candidates =
+      Enum.filter(candidates, fn p2 ->
         p1.door_selection == p2.door_selection and safe_pair?(p1, p2)
       end)
 
-    cross_partner =
-      if is_nil(exact_partner) and scarcity_qualified?(p1, now) do
-        Enum.find(candidates, fn p2 ->
-          scarcity_qualified?(p2, now) and approved_cross_door?(p1, p2) and safe_pair?(p1, p2)
-        end)
+    pool =
+      cond do
+        exact_candidates != [] ->
+          exact_candidates
+
+        scarcity_qualified?(p1, now) ->
+          Enum.filter(candidates, fn p2 ->
+            scarcity_qualified?(p2, now) and approved_cross_door?(p1, p2) and safe_pair?(p1, p2)
+          end)
+
+        true ->
+          []
       end
 
-    case exact_partner || cross_partner do
-      nil -> :no_match
-      partner -> {:match, partner, 100}
+    case pool do
+      [] ->
+        :no_match
+
+      list ->
+        {partner, bonus} =
+          list
+          |> Enum.map(fn p2 ->
+            bonus =
+              MoodIntent.match_bonus(Map.get(p1, :mood_tag), Map.get(p2, :mood_tag)) +
+                TrustScore.pair_bonus(p1.participant_id, p2.participant_id)
+
+            {p2, bonus}
+          end)
+          |> Enum.max_by(fn {_p2, bonus} -> bonus end)
+
+        {:match, partner, 100 + bonus}
     end
   end
 
   defp scarcity_qualified?(participant, now),
-    do: DateTime.diff(now, participant.queue_entry_time, :millisecond) >= @scarcity_wait_ms
+    do: DateTime.diff(now, participant.queue_entry_time, :millisecond) >= scarcity_wait_ms()
+
+  defp scarcity_wait_ms, do: AppConfig.matching().scarcity_wait_ms
 
   defp approved_cross_door?(p1, p2),
     do:
@@ -532,6 +564,7 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
 
           emit_queue_residence_duration(p1, :matched)
           emit_queue_residence_duration(p2, :matched)
+          record_queue_mood_telemetry(p1, p2, match.match_strategy, queue_duration_seconds)
 
           StrangertalksNew.Telemetry.execute(
             [:match, :created],
@@ -624,6 +657,18 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
       {:ok, _snapshot} -> :available
       {:error, reason} -> {:busy, {:reconciliation_error, reason}}
     end
+  end
+
+  defp record_queue_mood_telemetry(p1, p2, strategy, wait_seconds) do
+    strategy_str = Atom.to_string(strategy)
+    safe_wait = max(wait_seconds, 0)
+
+    Enum.each([p1, p2], fn entry ->
+      vibe_vector = MoodIntent.to_vibe_vector(Map.get(entry, :mood_tag))
+      _ = MatchingRules.log_match_telemetry(entry.participant_id, strategy_str, safe_wait, vibe_vector)
+    end)
+  rescue
+    _ -> :ok
   end
 
   defp emit_queue_residence_duration(entry, leave_reason) do

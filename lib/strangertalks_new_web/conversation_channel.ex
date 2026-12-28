@@ -1,11 +1,15 @@
 defmodule StrangertalksNewWeb.ConversationChannel do
   use Phoenix.Channel, log_join: false, log_handle_in: false
 
+  alias StrangertalksNew.AppConfig
   alias StrangertalksNew.Conversations
   alias StrangertalksNew.ConversationLifecycle.ConversationServer
   alias StrangertalksNew.MatchingRules
+  alias StrangertalksNew.PreSendShield
+  alias StrangertalksNew.ReconnectCodes
   alias StrangertalksNew.Reports
   alias StrangertalksNew.Relationships
+  alias StrangertalksNew.TrustScore
 
   @max_sequence 2_147_483_647
 
@@ -123,6 +127,7 @@ defmodule StrangertalksNewWeb.ConversationChannel do
            ]),
          {:ok, client_message_id} <- extract_message_id(params),
          :ok <- validate_message_content(content),
+         :ok <- PreSendShield.check(content),
          {:ok, _uuid} <- Ecto.UUID.cast(client_message_id),
          {:ok, validated_reply_id} <- validate_reply_target_id(reply_to_client_message_id),
          :ok <- rate_limit(socket, :message_send, 20, 10_000),
@@ -138,6 +143,16 @@ defmodule StrangertalksNewWeb.ConversationChannel do
     else
       false ->
         message_accept_error(socket, :invalid_payload, :text)
+
+      {:block, _reason, gentle_prompt} ->
+        {:reply,
+         {:error,
+          %{
+            code: "SHIELD_BLOCKED",
+            message: gentle_prompt,
+            retryable: false,
+            action: "edit_message"
+          }}, socket}
 
       {:error, :message_too_large} ->
         message_accept_error(socket, :message_too_large, :text)
@@ -695,12 +710,24 @@ defmodule StrangertalksNewWeb.ConversationChannel do
     {:reply, {:error, StrangertalksNew.DomainError.to_channel_payload(:invalid_payload)}, socket}
   end
 
+  # Optional private filler line for the quiet "Stuck?" button (never broadcast).
+  def handle_in("prompt:stuck", params, socket) when params == %{} do
+    text = if AppConfig.enabled?(:stuck_filler_enabled), do: AppConfig.random_filler(), else: nil
+    {:reply, {:ok, %{text: text}}, socket}
+  end
+
+  def handle_in("prompt:stuck", _params, socket),
+    do:
+      {:reply, {:error, StrangertalksNew.DomainError.to_channel_payload(:invalid_payload)},
+       socket}
+
   def handle_in("conversation:end", params, socket) when params == %{} do
     case ConversationServer.complete_conversation(
            conversation_id(socket),
            socket.assigns.participant_id
          ) do
       {:ok, result} ->
+        record_exit_trust(conversation_id(socket), socket.assigns.participant_id)
         {:reply, {:ok, result}, socket}
 
       {:error, reason} ->
@@ -735,6 +762,7 @@ defmodule StrangertalksNewWeb.ConversationChannel do
              evidence,
              validated_target_id
            ) do
+      record_peer_safety_trust(conversation_id(socket), socket.assigns.participant_id)
       {:reply, {:ok, %{report_id: report.report_id, status: "submitted"}}, socket}
     else
       false ->
@@ -756,6 +784,7 @@ defmodule StrangertalksNewWeb.ConversationChannel do
            socket.assigns.participant_id
          ) do
       {:ok, _block} ->
+        record_peer_safety_trust(conversation_id(socket), socket.assigns.participant_id)
         {:reply, {:ok, %{status: "blocked"}}, socket}
 
       {:error, reason} ->
@@ -774,6 +803,7 @@ defmodule StrangertalksNewWeb.ConversationChannel do
            socket.assigns.participant_id
          ) do
       {:ok, result} ->
+        result = attach_mutual_reconnect_code(conversation_id(socket), result)
         {:reply, {:ok, result}, socket}
 
       {:error, reason} ->
@@ -1427,9 +1457,61 @@ defmodule StrangertalksNewWeb.ConversationChannel do
            limit,
            window_ms
          ) do
-      :ok -> :ok
-      {:error, retry_after_ms} -> {:error, {:rate_limited, retry_after_ms}}
+      :ok ->
+        :ok
+
+      {:error, retry_after_ms} ->
+        TrustScore.record_event(socket.assigns.participant_id, :rate_limit_trip)
+        {:error, {:rate_limited, retry_after_ms}}
     end
+  end
+
+  defp attach_mutual_reconnect_code(conversation_id, %{status: "created"} = result) do
+    with %{} = conv <- Conversations.get_conversation(conversation_id),
+         {:ok, rc} <-
+           ReconnectCodes.issue_for_mutual_conversation(
+             conv.conversation_id,
+             conv.participant_a_id,
+             conv.participant_b_id
+           ) do
+      Map.merge(result, %{reconnect_code: rc.code, reconnect_expires_at: rc.expires_at})
+    else
+      _ -> result
+    end
+  rescue
+    _ -> result
+  end
+
+  defp attach_mutual_reconnect_code(_conversation_id, result), do: result
+
+  defp record_exit_trust(conversation_id, participant_id) do
+    case Conversations.get_conversation(conversation_id) do
+      %{duration_seconds: duration} when is_integer(duration) ->
+        event =
+          if duration < AppConfig.trust().instant_skip_seconds,
+            do: :instant_skip,
+            else: :completed_chat
+
+        TrustScore.record_event(participant_id, event)
+
+      _ ->
+        :ok
+    end
+  rescue
+    _ -> :ok
+  end
+
+  defp record_peer_safety_trust(conversation_id, actor_id) do
+    case Conversations.get_conversation(conversation_id) do
+      %{participant_a_id: a_id, participant_b_id: b_id} ->
+        peer_id = if actor_id == a_id, do: b_id, else: a_id
+        TrustScore.record_event(peer_id, :blocked_or_reported)
+
+      _ ->
+        :ok
+    end
+  rescue
+    _ -> :ok
   end
 
   defp rate_limit_shared(_socket, bucket, actor_key, limit, window_ms) do

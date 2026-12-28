@@ -31,6 +31,8 @@ defmodule StrangertalksNewWeb.Router do
   scope "/api", StrangertalksNewWeb do
     pipe_through :api
 
+    # Read-only non-secret config so mood tags & flags stay synced with AppConfig.
+    get "/config/public", ConfigController, :show
     post "/participants", ParticipantController, :create
     get "/gifs/status", GifController, :status
     get "/gifs/search", GifController, :index
