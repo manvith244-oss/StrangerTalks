@@ -506,7 +506,8 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
         participant_b_door_type: p2.door_selection,
         conversation_language: nil,
         door_type: common_door(p1, p2),
-        compatibility_score: score / 100,
+        # Ranking uses 100 + mood_bonus + trust_bonus; persisted score stays capped at 1.0.
+        compatibility_score: min(score, 100) / 100,
         compatibility_version: "compatibility_v1",
         match_status: :CREATED,
         match_strategy: match_strategy(p1, p2),
@@ -573,7 +574,6 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
 
           emit_queue_residence_duration(p1, :matched)
           emit_queue_residence_duration(p2, :matched)
-          record_queue_mood_telemetry(p1, p2, match.match_strategy, queue_duration_seconds)
 
           StrangertalksNew.Telemetry.execute(
             [:match, :created],
@@ -666,25 +666,6 @@ defmodule StrangertalksNew.Matchmaking.MatchmakingEngine do
       {:ok, _snapshot} -> :available
       {:error, reason} -> {:busy, {:reconciliation_error, reason}}
     end
-  end
-
-  defp record_queue_mood_telemetry(p1, p2, strategy, wait_seconds) do
-    strategy_str = Atom.to_string(strategy)
-    safe_wait = max(wait_seconds, 0)
-
-    Enum.each([p1, p2], fn entry ->
-      vibe_vector = MoodIntent.to_vibe_vector(Map.get(entry, :mood_tag))
-
-      _ =
-        MatchingRules.log_match_telemetry(
-          entry.participant_id,
-          strategy_str,
-          safe_wait,
-          vibe_vector
-        )
-    end)
-  rescue
-    _ -> :ok
   end
 
   defp emit_queue_residence_duration(entry, leave_reason) do

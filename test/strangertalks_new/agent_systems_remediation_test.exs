@@ -12,7 +12,7 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
     :ok
   end
 
-  test "legacy en te hi queue values are ignored and null Match language uses English Conversation Start" do
+  test "legacy en te hi queue values are ignored and chats open clean in English" do
     for language <- ["en", "te", "hi"] do
       %{match: match, conversation: conversation, a: a, b: b} = queue_match(language)
 
@@ -21,15 +21,11 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
       pid =
         start_supervised!({ConversationServer, %{conversation_id: conversation.conversation_id}})
 
-      assert {:ok, %{icebreaker: {:active, identity}}} =
+      assert {:ok, %{icebreaker: :retired}} =
                ConversationServer.inspect_state(conversation.conversation_id)
 
-      assert String.starts_with?(identity, "en/")
-
-      assert {:ok, %{language: "en", text: text}} =
-               StrangertalksNew.IcebreakerCatalog.fetch(identity)
-
-      assert is_binary(text) and text != ""
+      assert StrangertalksNew.IcebreakerCatalog.languages() == ["en"]
+      assert is_binary(StrangertalksNew.IcebreakerCatalog.random_filler())
 
       assert {:ok, join_a} =
                ConversationServer.sync_and_register_channel(
@@ -49,12 +45,9 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
                  0
                )
 
-      assert join_a.icebreaker == %{status: "active", identity: identity}
+      assert join_a.icebreaker == %{status: "retired"}
       assert join_b.icebreaker == join_a.icebreaker
       assert join_a.messages == []
-      refute Map.has_key?(join_a.icebreaker, :sender_id)
-      refute Map.has_key?(join_a.icebreaker, :client_message_id)
-      refute Map.has_key?(join_a.icebreaker, :sequence)
 
       assert :ok = stop_supervised({ConversationServer, conversation.conversation_id})
       refute Process.alive?(pid)
@@ -82,11 +75,8 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
     _pid =
       start_supervised!({ConversationServer, %{conversation_id: conversation.conversation_id}})
 
-    assert {:ok, %{icebreaker: {:active, identity}}} =
+    assert {:ok, %{icebreaker: :retired}} =
              ConversationServer.inspect_state(conversation.conversation_id)
-
-    assert String.starts_with?(identity, "en/")
-    refute String.starts_with?(identity, "te/")
   end
 
   test "requeued transition survivor cannot reuse stale safety eligibility" do
@@ -120,16 +110,14 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
     assert Map.has_key?(queue, b.participant_id)
   end
 
-  test "Conversation recovery keeps English fallback for null Match language and rejects an outsider" do
+  test "Conversation recovery keeps clean retired starter state and rejects an outsider" do
     %{conversation: conversation, a: a} = queue_match("hi")
 
     old_pid =
       start_supervised!({ConversationServer, %{conversation_id: conversation.conversation_id}})
 
-    assert {:ok, %{icebreaker: {:active, before_identity}}} =
+    assert {:ok, %{icebreaker: :retired}} =
              ConversationServer.inspect_state(conversation.conversation_id)
-
-    assert String.starts_with?(before_identity, "en/")
 
     {:ok, outsider} = StrangertalksNew.Participants.create_participant(%{})
 
@@ -150,7 +138,7 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
     assert is_pid(new_pid)
     refute new_pid == old_pid
 
-    assert {:ok, %{icebreaker: {:active, ^before_identity}}} =
+    assert {:ok, %{icebreaker: :retired}} =
              ConversationServer.inspect_state(conversation.conversation_id)
 
     assert {:ok, recovered} =
@@ -162,7 +150,7 @@ defmodule StrangertalksNew.AgentSystemsRemediationTest do
                0
              )
 
-    assert recovered.icebreaker == %{status: "active", identity: before_identity}
+    assert recovered.icebreaker == %{status: "retired"}
     assert recovered.messages == []
   end
 

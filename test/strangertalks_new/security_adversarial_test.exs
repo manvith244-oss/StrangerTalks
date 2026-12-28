@@ -206,8 +206,14 @@ defmodule StrangertalksNew.SecurityAdversarialTest do
       {conversation, participant_a, _participant_b} = matched_conversation_fixture()
       socket_a = joined_conversation_socket(participant_a, conversation.conversation_id)
 
-      # Exact 16 KiB (16_384 ASCII bytes)
-      content_exact = String.duplicate("a", 16_384)
+      # Exact 16 KiB (16_384 ASCII bytes) of non-repeating text so it exercises
+      # the byte-size boundary instead of triggering PreSendShield's spam filter.
+      content_exact =
+        Enum.map_join(1..2_730, " ", fn i ->
+          i |> Integer.to_string() |> String.pad_leading(5, "0")
+        end) <> " abcd"
+
+      assert byte_size(content_exact) == 16_384
       msg_id_1 = Ecto.UUID.generate()
 
       ref =
@@ -216,7 +222,8 @@ defmodule StrangertalksNew.SecurityAdversarialTest do
       assert_reply ref, :ok, %{message_id: ^msg_id_1, sequence: 1, status: "sent"}
 
       # 16 KiB + 1 byte (16_385 bytes)
-      content_oversized = String.duplicate("a", 16_385)
+      content_oversized = content_exact <> "x"
+      assert byte_size(content_oversized) == 16_385
       msg_id_2 = Ecto.UUID.generate()
 
       ref =

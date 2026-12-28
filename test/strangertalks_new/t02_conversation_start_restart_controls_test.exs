@@ -11,10 +11,7 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
 
     old_pid = start_runtime(conversation_id, :initial)
 
-    assert {:ok, %{icebreaker: {:active, identity}}} =
-             ConversationServer.inspect_state(conversation_id)
-
-    assert IcebreakerCatalog.approved?(identity)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
 
     assert {:error, :invalid_payload} =
@@ -26,16 +23,12 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
              )
 
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
     replacement_pid = replace_runtime(conversation_id, old_pid)
     refute replacement_pid == old_pid
 
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
-
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
   end
 
@@ -56,8 +49,7 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
 
       old_pid = start_runtime(conversation_id, generation)
 
-      assert {:ok, %{icebreaker: {:active, identity}}} =
-               ConversationServer.inspect_state(conversation_id)
+      assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
       assert {:error, :invalid_payload} =
                ConversationServer.append_message(
@@ -68,17 +60,13 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
                )
 
       assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-      assert {:ok, %{icebreaker: {:active, ^identity}}} =
-               ConversationServer.inspect_state(conversation_id)
+      assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
       replacement_pid = replace_runtime(conversation_id, old_pid)
       refute replacement_pid == old_pid
 
       assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-      assert {:ok, %{icebreaker: {:active, ^identity}}} =
-               ConversationServer.inspect_state(conversation_id)
+      assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
     end
   end
 
@@ -99,8 +87,7 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
 
       old_pid = start_runtime(conversation_id, generation)
 
-      assert {:ok, %{icebreaker: {:active, _identity}}} =
-               ConversationServer.inspect_state(conversation_id)
+      assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
       assert {:ok, result} =
                ConversationServer.append_message(
@@ -127,8 +114,7 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
     conversation_id = fixture.conversation.conversation_id
     old_pid = start_runtime(conversation_id, :repeated_blank)
 
-    assert {:ok, %{icebreaker: {:active, identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
     for _i <- 1..5 do
       assert {:error, :invalid_payload} =
@@ -141,9 +127,7 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
     end
 
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
     tasks =
       for _i <- 1..10 do
@@ -161,17 +145,13 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
     assert Enum.all?(results, &(&1 == {:error, :invalid_payload}))
 
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
     replacement_pid = replace_runtime(conversation_id, old_pid)
     refute replacement_pid == old_pid
 
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
-
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
   end
 
   test "blank before valid, valid before blank, and blank racing with valid content" do
@@ -350,23 +330,19 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
              )
   end
 
-  test "missing Match language uses stable English fallback across real replacement" do
+  test "missing Match language opens clean in English across real replacement" do
     fixture = conversation_fixture(nil)
     conversation_id = fixture.conversation.conversation_id
 
     old_pid = start_runtime(conversation_id, :initial)
 
-    assert {:ok, %{icebreaker: {:active, identity}}} =
-             ConversationServer.inspect_state(conversation_id)
-
-    assert String.starts_with?(identity, "en/")
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
 
     replacement_pid = replace_runtime(conversation_id, old_pid)
     refute replacement_pid == old_pid
 
-    assert {:ok, %{icebreaker: {:active, ^identity}}} =
-             ConversationServer.inspect_state(conversation_id)
+    assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
 
     assert {:ok, sync} =
              ConversationServer.sync_and_register_channel(
@@ -377,22 +353,20 @@ defmodule StrangertalksNew.T02ConversationStartRestartControlsTest do
                0
              )
 
-    assert sync.icebreaker == %{status: "active", identity: identity}
+    assert sync.icebreaker == %{status: "retired"}
     assert Matches.get_match(fixture.match.match_id).conversation_started == false
   end
 
-  test "authoritative supported languages remain active while durable start truth is false" do
+  test "conversations open clean with no forced banner while optional filler helper is English-only" do
     for language <- ~w(en te hi) do
       fixture = conversation_fixture(language)
       conversation_id = fixture.conversation.conversation_id
 
       _pid = start_runtime(conversation_id, {:language, language})
 
-      assert {:ok, %{icebreaker: {:active, identity}}} =
-               ConversationServer.inspect_state(conversation_id)
-
-      assert String.starts_with?(identity, language <> "/")
-      assert IcebreakerCatalog.approved?(identity)
+      assert {:ok, %{icebreaker: :retired}} = ConversationServer.inspect_state(conversation_id)
+      assert IcebreakerCatalog.languages() == ["en"]
+      assert is_binary(IcebreakerCatalog.random_filler())
       assert Matches.get_match(fixture.match.match_id).conversation_started == false
     end
   end
